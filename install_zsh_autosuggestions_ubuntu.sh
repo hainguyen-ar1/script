@@ -59,6 +59,15 @@ find_autosuggestions_script() {
   return 1
 }
 
+get_login_shell() {
+  if command -v getent >/dev/null 2>&1; then
+    getent passwd "${USER}" | awk -F: '{ print $7 }'
+    return 0
+  fi
+
+  awk -F: -v user="${USER}" '$1 == user { print $7 }' /etc/passwd
+}
+
 configure_zshrc() {
   local zshrc="${HOME}/.zshrc"
   local backup="${zshrc}.bak.$(date +%Y%m%d%H%M%S)"
@@ -91,8 +100,13 @@ setopt SHARE_HISTORY
 setopt HIST_IGNORE_DUPS
 setopt HIST_IGNORE_SPACE
 
+# Minimal colored prompt: user@host:cwd%.
+autoload -Uz colors && colors
+PROMPT='%F{green}%n@%m%f:%F{blue}%~%f%# '
+
 # Fish-like inline suggestions from command history.
-ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=8'
+ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=244'
+ZSH_AUTOSUGGEST_STRATEGY=(history completion)
 [[ -f "${autosuggestions_script}" ]] && source "${autosuggestions_script}"
 ${end_marker}
 EOF
@@ -103,9 +117,11 @@ EOF
 
 set_default_shell() {
   local zsh_path
+  local login_shell
   zsh_path="$(command -v zsh)"
+  login_shell="$(get_login_shell)"
 
-  if [[ "${SHELL:-}" == "${zsh_path}" ]]; then
+  if [[ "${login_shell}" == "${zsh_path}" ]]; then
     echo "Default shell is already ${zsh_path}"
     return 0
   fi
@@ -115,7 +131,7 @@ set_default_shell() {
     return 0
   fi
 
-  echo "Changing default shell to ${zsh_path}. You may be asked for your password."
+  echo "Changing default login shell from ${login_shell:-unknown} to ${zsh_path}. You may be asked for your password."
   chsh -s "${zsh_path}"
 }
 
@@ -127,6 +143,8 @@ verify_install() {
   zsh --version
   echo "zsh: $(command -v zsh)"
   echo "zsh-autosuggestions: ${autosuggestions_script}"
+  echo "current shell env: ${SHELL:-unknown}"
+  echo "login shell: $(get_login_shell)"
 
   zsh -ic 'source ~/.zshrc >/dev/null 2>&1; print -r -- "autosuggest hook: ${precmd_functions[(r)_zsh_autosuggest_start]:-missing}"'
 }
@@ -147,8 +165,8 @@ main() {
   verify_install "${autosuggestions_script}"
 
   echo
-  echo "Done. Open a new terminal, or run: exec zsh"
-  echo "Type a command you have used before; the suggestion appears as gray inline text."
+  echo "Done. Log out and back in for the default shell change to apply, or run: exec zsh"
+  echo "Type a command you have used in zsh before; the suggestion appears as gray inline text."
   echo "Press the right arrow key to accept it."
 }
 
